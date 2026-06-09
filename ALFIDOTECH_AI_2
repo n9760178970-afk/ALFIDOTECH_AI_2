@@ -1,0 +1,179 @@
+import tensorflow as tf
+import numpy as np
+import matplotlib.pyplot as plt
+
+from tensorflow.keras.datasets import cifar10
+from tensorflow.keras.models import Sequential, load_model
+from tensorflow.keras.layers import Dense
+from tensorflow.keras.layers import GlobalAveragePooling2D
+from tensorflow.keras.layers import RandomFlip
+from tensorflow.keras.layers import RandomRotation
+from tensorflow.keras.layers import RandomZoom
+from tensorflow.keras.applications import MobileNetV2
+from sklearn.metrics import classification_report
+from sklearn.metrics import confusion_matrix
+import seaborn as sns
+
+(X_train, y_train), (X_test, y_test) = cifar10.load_data()
+
+X_train = X_train.astype("float32") / 255.0
+X_test = X_test.astype("float32") / 255.0
+
+class_names = [
+    "airplane",
+    "automobile",
+    "bird",
+    "cat",
+    "deer",
+    "dog",
+    "frog",
+    "horse",
+    "ship",
+    "truck"
+]
+
+print("Training Shape:", X_train.shape)
+print("Testing Shape:", X_test.shape)
+
+plt.figure(figsize=(10,6))
+
+for i in range(9):
+    plt.subplot(3,3,i+1)
+    plt.imshow(X_train[i])
+    plt.title(class_names[y_train[i][0]])
+    plt.axis("off")
+
+plt.tight_layout()
+plt.show()
+
+data_augmentation = Sequential([
+    RandomFlip("horizontal"),
+    RandomRotation(0.1),
+    RandomZoom(0.1)
+])
+
+base_model = MobileNetV2(
+    weights="imagenet",
+    include_top=False,
+    input_shape=(32,32,3)
+)
+
+base_model.trainable = False
+
+model = Sequential([
+    data_augmentation,
+    base_model,
+    GlobalAveragePooling2D(),
+    Dense(128, activation="relu"),
+    Dense(64, activation="relu"),
+    Dense(10, activation="softmax")
+])
+
+model.compile(
+    optimizer="adam",
+    loss="sparse_categorical_crossentropy",
+    metrics=["accuracy"]
+)
+
+model.summary()
+
+history = model.fit(
+    X_train,
+    y_train,
+    epochs=5,
+    batch_size=64,
+    validation_split=0.2
+)
+
+test_loss, test_accuracy = model.evaluate(
+    X_test,
+    y_test
+)
+
+print("\nTest Accuracy:", test_accuracy)
+print("Test Loss:", test_loss)
+
+plt.figure(figsize=(8,5))
+plt.plot(history.history["accuracy"])
+plt.plot(history.history["val_accuracy"])
+plt.title("Training vs Validation Accuracy")
+plt.xlabel("Epoch")
+plt.ylabel("Accuracy")
+plt.legend(["Train","Validation"])
+plt.show()
+
+plt.figure(figsize=(8,5))
+plt.plot(history.history["loss"])
+plt.plot(history.history["val_loss"])
+plt.title("Training vs Validation Loss")
+plt.xlabel("Epoch")
+plt.ylabel("Loss")
+plt.legend(["Train","Validation"])
+plt.show()
+
+predictions = model.predict(X_test)
+
+y_pred = np.argmax(predictions, axis=1)
+
+print("\nClassification Report\n")
+
+print(
+    classification_report(
+        y_test,
+        y_pred,
+        target_names=class_names
+    )
+)
+
+cm = confusion_matrix(y_test, y_pred)
+
+plt.figure(figsize=(10,8))
+
+sns.heatmap(
+    cm,
+    annot=True,
+    fmt="d",
+    cmap="Blues",
+    xticklabels=class_names,
+    yticklabels=class_names
+)
+
+plt.xlabel("Predicted")
+plt.ylabel("Actual")
+plt.title("Confusion Matrix")
+plt.show()
+
+sample_index = 5
+
+sample_image = X_test[sample_index]
+
+prediction = model.predict(
+    np.expand_dims(sample_image, axis=0)
+)
+
+predicted_class = np.argmax(prediction)
+
+actual_class = y_test[sample_index][0]
+
+plt.figure(figsize=(5,5))
+plt.imshow(sample_image)
+plt.title(
+    f"Actual: {class_names[actual_class]}\nPredicted: {class_names[predicted_class]}"
+)
+plt.axis("off")
+plt.show()
+
+model.save("cifar10_mobilenet_model.h5")
+
+print("\nModel Saved Successfully")
+
+loaded_model = load_model("cifar10_mobilenet_model.h5")
+
+prediction = loaded_model.predict(
+    np.expand_dims(X_test[0], axis=0)
+)
+
+print(
+    "\nInference Result:",
+    class_names[np.argmax(prediction)]
+)
